@@ -1,18 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useMemo, useState, useTransition } from "react";
 import { PROJECT_STATUS_STYLE } from "@/lib/constants";
 import { formatCurrency, formatDate } from "@/lib/format";
 import type { DashboardData } from "@/lib/types";
 
 type DashboardProjectExpenseListProps = {
+  allTime: boolean;
   monthLabel: string;
+  monthStart: string;
   monthRows: DashboardData["monthProjectExpenseTotals"];
   allTimeRows: DashboardData["projectExpenseTotals"];
 };
 
 const PAGE_SIZE = 8;
 const ALL_CLIENTS_VALUE = "__all_clients__";
+const PERIOD_FORM_ID = "dashboard-project-period-form";
+const MONTH_NAMES = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
 
 function resolveClientName(value: string | null | undefined) {
   return value?.trim() || "Tanpa Klien";
@@ -22,8 +30,11 @@ function resolveClientKey(value: string | null | undefined) {
   return resolveClientName(value).toLowerCase().replace(/\s+/g, " ");
 }
 
-export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows }: DashboardProjectExpenseListProps) {
-  const [allTime, setAllTime] = useState(false);
+export function DashboardProjectExpenseList({
+  allTime, monthLabel, monthStart, monthRows, allTimeRows,
+}: DashboardProjectExpenseListProps) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const [selectedClient, setSelectedClient] = useState(ALL_CLIENTS_VALUE);
   const [activePage, setActivePage] = useState(0);
   const rows = useMemo(
@@ -66,8 +77,23 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
   const pageRows = visibleRows.slice(safeActivePage * PAGE_SIZE, (safeActivePage + 1) * PAGE_SIZE);
   const totalExpense = visibleRows.reduce((sum, item) => sum + item.totalExpense, 0);
 
+  function applyPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const params = new URLSearchParams({ month: String(form.get("month")) });
+    const year = form.get("year");
+    if (typeof year === "string") params.set("year", year);
+
+    setActivePage(0);
+    startTransition(() => router.push(`/?${params}`, { scroll: false }));
+  }
+
   return (
-    <section className="soft-card dashboard-project-panel p-4 sm:p-5 xl:p-6" aria-labelledby="dashboard-project-expense-title">
+    <section
+      className="soft-card dashboard-project-panel p-4 sm:p-5 xl:p-6"
+      aria-labelledby="dashboard-project-expense-title"
+      aria-busy={pending}
+    >
       <div className="dashboard-project-panel__header">
         <div>
           <h2 id="dashboard-project-expense-title" className="section-title">
@@ -82,20 +108,15 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
       </div>
 
       <div className="dashboard-project-toolbar mt-4">
-        <div className="dashboard-project-filter">
-          <label htmlFor="dashboard-project-period">Periode</label>
-          <select
-            id="dashboard-project-period"
-            value={allTime ? "all" : "month"}
-            onChange={(event) => {
-              setAllTime(event.target.value === "all");
-              setActivePage(0);
-            }}
-          >
-            <option value="month">Bulan ini</option>
-            <option value="all">Semua waktu</option>
-          </select>
-        </div>
+        <DashboardProjectPeriodForm
+          key={allTime ? "all" : monthStart}
+          monthStart={monthStart}
+          allTime={allTime}
+          onSubmit={applyPeriod}
+        />
+        <button className="button-primary min-h-11" type="submit" form={PERIOD_FORM_ID} disabled={pending}>
+          {pending ? "Memuat…" : "Terapkan"}
+        </button>
         <div className="dashboard-project-filter">
           <label htmlFor="dashboard-project-client-filter">Klien</label>
           <select
@@ -171,5 +192,44 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
         </div>
       )}
     </section>
+  );
+}
+
+function DashboardProjectPeriodForm({
+  monthStart, allTime, onSubmit,
+}: {
+  monthStart: string;
+  allTime: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const [month, setMonth] = useState(allTime ? "all" : monthStart.slice(5, 7));
+
+  return (
+    <form id={PERIOD_FORM_ID} action="/" method="get" className="dashboard-project-period-form" onSubmit={onSubmit}>
+      <div className="dashboard-project-filter">
+        <label htmlFor="dashboard-project-period">Bulan</label>
+        <select id="dashboard-project-period" name="month" value={month} onChange={(event) => setMonth(event.target.value)}>
+          {MONTH_NAMES.map((name, index) => (
+            <option key={name} value={String(index + 1).padStart(2, "0")}>{name}</option>
+          ))}
+          <option value="all">Semua waktu</option>
+        </select>
+      </div>
+      <div className="dashboard-project-filter">
+        <label htmlFor="dashboard-project-year">Tahun</label>
+        <input
+          id="dashboard-project-year"
+          name="year"
+          type="number"
+          inputMode="numeric"
+          min={1900}
+          max={9999}
+          step={1}
+          defaultValue={monthStart.slice(0, 4)}
+          disabled={month === "all"}
+          required
+        />
+      </div>
+    </form>
   );
 }

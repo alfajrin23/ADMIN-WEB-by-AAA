@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getDashboardData } from "@/lib/data";
 import { readExcelDatabase } from "@/lib/excel-db";
 
@@ -26,9 +26,7 @@ function expense(id: string, projectId: string, date: string, amount: number): E
   };
 }
 
-afterEach(() => vi.useRealTimers());
-
-it("totals only the current Jakarta month's visible expenses per project", async () => {
+beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-30T17:00:00Z"));
   vi.mocked(readExcelDatabase).mockReturnValue({
     projects: ["A", "B", "C"].map((id) => ({
@@ -51,7 +49,11 @@ it("totals only the current Jakarta month's visible expenses per project", async
     attendance_records: [],
     payroll_resets: [],
   });
+});
 
+afterEach(() => vi.useRealTimers());
+
+it("totals only the current Jakarta month's visible expenses per project", async () => {
   const dashboard = await getDashboardData();
 
   expect(dashboard.monthStart).toBe("2026-12-01");
@@ -71,4 +73,31 @@ it("totals only the current Jakarta month's visible expenses per project", async
     { projectId: "A", totalExpense: 169_134 },
     { projectId: "B", totalExpense: 20_000 },
   ]);
+});
+
+it.each([
+  ["2026-11", [["A", 90_000], ["B", 20_000]]],
+  ["2027-01", [["A", 60_000]]],
+  ["2025-11", []],
+])("totals expenses for %s and keeps the current-month KPI", async (month, expected) => {
+  const dashboard = await getDashboardData(month);
+
+  expect(dashboard.monthStart).toBe(`${month}-01`);
+  expect(dashboard.monthExpense).toBe(19_134);
+  expect(dashboard.monthProjectExpenseTotals.map(({ projectId, totalExpense }) => [projectId, totalExpense]))
+    .toEqual(expected);
+});
+
+it("falls back to the current month for an invalid selection", async () => {
+  const dashboard = await getDashboardData("2026-13");
+
+  expect(dashboard.monthStart).toBe("2026-12-01");
+  expect(dashboard.monthProjectExpenseTotals.map((row) => row.totalExpense)).toEqual([19_134]);
+});
+
+it("keeps all-time project totals available without a monthly selection", async () => {
+  const dashboard = await getDashboardData(null);
+
+  expect(dashboard.monthProjectExpenseTotals).toEqual([]);
+  expect(dashboard.projectExpenseTotals.map((row) => row.totalExpense)).toEqual([169_134, 20_000]);
 });

@@ -15,8 +15,16 @@ const dashboardMonthFormatter = new Intl.DateTimeFormat("id-ID", {
   timeZone: "Asia/Jakarta",
 });
 
-export default async function DashboardPage() {
+type DashboardPageProps = {
+  searchParams: Promise<{ month?: string | string[]; year?: string | string[] }>;
+};
+
+export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const user = await requireAuthUser();
+  const { month, year } = await searchParams;
+  const requestedMonth = month === "all"
+    ? null
+    : typeof month === "string" && typeof year === "string" ? `${year}-${month}` : undefined;
 
   return (
     <div className="space-y-5">
@@ -48,14 +56,14 @@ export default async function DashboardPage() {
       </section>
 
       <Suspense fallback={<DashboardOverviewLoading />}>
-        <DashboardOverview />
+        <DashboardOverview requestedMonth={requestedMonth} />
       </Suspense>
     </div>
   );
 }
 
-async function DashboardOverview() {
-  const dashboard = await getDashboardData();
+async function DashboardOverview({ requestedMonth }: { requestedMonth?: string | null }) {
+  const dashboard = await getDashboardData(requestedMonth);
   const budgetScopeLabel = "Semua proyek";
 
   const clientRowsBase = dashboard.categoryTotalsByClient
@@ -124,7 +132,9 @@ async function DashboardOverview() {
   return (
     <div className="space-y-5">
       <DashboardProjectExpenseList
+        allTime={requestedMonth === null}
         monthLabel={dashboardMonthFormatter.format(new Date(dashboard.monthStart))}
+        monthStart={dashboard.monthStart}
         monthRows={dashboard.monthProjectExpenseTotals}
         allTimeRows={dashboard.projectExpenseTotals}
       />

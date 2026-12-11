@@ -3873,16 +3873,21 @@ export async function getAttendanceFeed(limit = 20): Promise<AttendanceRecord[]>
 }
 
 function buildDashboardDataFromCollections(input: {
-  monthStart: string;
+  currentMonthStart: string;
+  monthStart: string | null;
   projects: Project[];
   expenses: ExpenseEntry[];
   attendance: AttendanceRecord[];
   categoryOptions?: ExpenseCategoryOption[];
   recentExpenses?: ExpenseEntry[];
 }): DashboardData {
-  const monthKey = input.monthStart.slice(0, 7);
   const visibleExpenses = filterVisibleExpenses(input.expenses);
-  const monthExpenses = visibleExpenses.filter((item) => item.expenseDate.startsWith(monthKey));
+  const currentMonthKey = input.currentMonthStart.slice(0, 7);
+  const currentMonthExpenses = visibleExpenses.filter((item) => item.expenseDate.startsWith(currentMonthKey));
+  const monthKey = input.monthStart?.slice(0, 7);
+  const monthExpenses = monthKey === currentMonthKey
+    ? currentMonthExpenses
+    : monthKey ? visibleExpenses.filter((item) => item.expenseDate.startsWith(monthKey)) : [];
   const mergedCategoryOptions =
     input.categoryOptions && input.categoryOptions.length > 0
       ? input.categoryOptions
@@ -3901,8 +3906,8 @@ function buildDashboardDataFromCollections(input: {
     delayedProjects: statusTotalsByKey.get("tertunda") ?? 0,
     activeWorkers: buildActiveWorkerCount(input.attendance),
     totalExpense: visibleExpenses.reduce((sum, item) => sum + item.amount, 0),
-    monthStart: input.monthStart,
-    monthExpense: monthExpenses.reduce((sum, item) => sum + item.amount, 0),
+    monthStart: input.monthStart ?? input.currentMonthStart,
+    monthExpense: currentMonthExpenses.reduce((sum, item) => sum + item.amount, 0),
     totalKasbon: input.attendance.reduce((sum, item) => sum + item.kasbonAmount, 0),
     categoryTotals: buildCategoryTotals(visibleExpenses, mergedCategoryOptions),
     categoryTotalsByClient: buildCategoryTotalsByClient(
@@ -3927,6 +3932,7 @@ type SupabaseDashboardSummary = {
   delayedProjects?: number;
   activeWorkers?: number;
   totalExpense?: number;
+  monthExpense?: number;
   totalKasbon?: number;
   categoryTotals?: Array<{ category?: string; total?: number }>;
   categoryTotalsByClient?: Array<{
@@ -3947,27 +3953,17 @@ type SupabaseDashboardSummary = {
 };
 
 const getCachedSupabaseDashboardSummary = unstable_cache(
-  async (monthStart: string, activeSince: string): Promise<DashboardData> => {
+  async (currentMonthStart: string, activeSince: string): Promise<SupabaseDashboardSummary> => {
     const supabase = getSupabaseServerClient();
     if (!supabase) {
       throw new Error("Supabase is not configured.");
     }
 
-    const nextMonth = new Date(`${monthStart}T00:00:00Z`);
-    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-    const nextMonthStart = nextMonth.toISOString().slice(0, 10);
     const startedAt = Date.now();
-    const [{ data, error }, monthExpenseResult] = await Promise.all([
-      supabase.rpc("get_dashboard_summary", {
-        p_month_start: monthStart,
-        p_active_since: activeSince,
-      }),
-      getAllSupabaseRowsResult(
-        "project_expenses",
-        "project_id, amount, category, expense_date",
-        (query) => query.gte("expense_date", monthStart).lt("expense_date", nextMonthStart).order("id"),
-      ),
-    ]);
+    const { data, error } = await supabase.rpc("get_dashboard_summary", {
+      p_month_start: currentMonthStart,
+      p_active_since: activeSince,
+    });
     const durationMs = Date.now() - startedAt;
     if (error) {
       console.error("[dashboard] RPC summary gagal.", {
@@ -3978,21 +3974,14 @@ const getCachedSupabaseDashboardSummary = unstable_cache(
         "Ringkasan dashboard belum tersedia. Terapkan migration 202610070002_dashboard_summary_rpc.sql di Supabase.",
       );
     }
-    if (!monthExpenseResult.data) {
-      throw new Error("Pengeluaran proyek bulan ini gagal dimuat.", { cause: monthExpenseResult.error });
-    }
-
     const response = (data ?? {}) as SupabaseDashboardSummary;
-    const monthExpenses = filterVisibleExpenses(monthExpenseResult.data.map((row) => mapExpense(row)));
-    const dashboard = mapSupabaseDashboardSummary(response, monthStart, monthExpenses);
     console.info("[dashboard] RPC summary selesai.", {
       durationMs,
       responseBytes: Buffer.byteLength(JSON.stringify(data ?? null)),
-      projectRows: dashboard.projectExpenseTotals.length,
-      monthProjectRows: dashboard.monthProjectExpenseTotals.length,
-      clientRows: dashboard.categoryTotalsByClient.length,
+      projectRows: response.projectExpenseTotals?.length ?? 0,
+      clientRows: response.categoryTotalsByClient?.length ?? 0,
     });
-    return dashboard;
+    return response;
   },
   ["supabase-dashboard-summary"],
   {
@@ -4001,10 +3990,33 @@ const getCachedSupabaseDashboardSummary = unstable_cache(
   },
 );
 
+const getCachedSupabaseDashboardMonthTotals = unstable_cache(
+  async (monthStart: string): Promise<DashboardData["monthProjectExpenseTotals"]> => {
+    const nextMonth = new Date(`${monthStart}T00:00:00Z`);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const nextMonthStart = `${nextMonth.getUTCFullYear()}-${String(nextMonth.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const { data, error } = await getAllSupabaseRowsResult(
+      "project_expenses",
+      "project_id, amount, category, expense_date",
+      (query) => query.gte("expense_date", monthStart).lt("expense_date", nextMonthStart).order("id"),
+    );
+    if (!data) {
+      throw new Error("Pengeluaran proyek untuk bulan yang dipilih gagal dimuat.", { cause: error });
+    }
+
+    return buildProjectExpenseTotals(filterVisibleExpenses(data.map((row) => mapExpense(row))), []);
+  },
+  ["supabase-dashboard-month-totals"],
+  {
+    revalidate: 30,
+    tags: [CACHE_TAGS.projects, CACHE_TAGS.expenses],
+  },
+);
+
 function mapSupabaseDashboardSummary(
   summary: SupabaseDashboardSummary,
   monthStart: string,
-  monthExpenses: ExpenseEntry[],
+  monthTotals: DashboardData["monthProjectExpenseTotals"],
 ): DashboardData {
   const asNumber = (value: unknown) => {
     const parsed = Number(value ?? 0);
@@ -4062,15 +4074,13 @@ function mapSupabaseDashboardSummary(
     totalExpense: asNumber(item.totalExpense),
     latestExpenseDate: String(item.latestExpenseDate ?? "").slice(0, 10),
   }));
-  const monthProjectExpenseTotals = buildProjectExpenseTotals(
-    monthExpenses,
-    projectExpenseTotals.map((item) => ({
-      id: item.projectId,
-      name: item.projectName,
-      clientName: item.clientName,
-      status: item.projectStatus,
-    })),
-  );
+  const projectDetails = new Map(projectExpenseTotals.map((item) => [item.projectId, item]));
+  const monthProjectExpenseTotals = monthTotals.map((row) => {
+    const project = projectDetails.get(row.projectId);
+    return project
+      ? { ...row, projectName: project.projectName, clientName: project.clientName, projectStatus: project.projectStatus }
+      : row;
+  });
   const statusTotals = new Map<string, number>([
     ["aktif", asNumber(summary.activeProjects)],
     ["selesai", asNumber(summary.completedProjects)],
@@ -4085,7 +4095,7 @@ function mapSupabaseDashboardSummary(
     activeWorkers: asNumber(summary.activeWorkers),
     totalExpense: asNumber(summary.totalExpense),
     monthStart,
-    monthExpense: monthExpenses.reduce((sum, item) => sum + item.amount, 0),
+    monthExpense: asNumber(summary.monthExpense),
     totalKasbon: asNumber(summary.totalKasbon),
     categoryTotals,
     categoryTotalsByClient,
@@ -4103,9 +4113,11 @@ function mapSupabaseDashboardSummary(
   };
 }
 
-export async function getDashboardData(): Promise<DashboardData> {
+export async function getDashboardData(requestedMonth?: string | null): Promise<DashboardData> {
   const now = new Date();
-  const monthStart = getMonthStartJakartaDate(now);
+  const currentMonthStart = getMonthStartJakartaDate(now);
+  const validMonth = requestedMonth?.length === 7 && /^(19\d{2}|[2-9]\d{3})-(0[1-9]|1[0-2])$/.test(requestedMonth);
+  const monthStart = requestedMonth === null ? null : validMonth ? `${requestedMonth}-01` : currentMonthStart;
 
   if (activeDataSource === "excel") {
     const db = readExcelDatabase();
@@ -4115,6 +4127,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     const projects = db.projects.map((row) => mapProject(row));
 
     return buildDashboardDataFromCollections({
+      currentMonthStart,
       monthStart,
       projects,
       expenses,
@@ -4126,7 +4139,11 @@ export async function getDashboardData(): Promise<DashboardData> {
   if (activeDataSource === "supabase") {
     const activeSince = new Date(now);
     activeSince.setDate(activeSince.getDate() - 29);
-    return getCachedSupabaseDashboardSummary(monthStart, activeSince.toISOString().slice(0, 10));
+    const [summary, monthTotals] = await Promise.all([
+      getCachedSupabaseDashboardSummary(currentMonthStart, activeSince.toISOString().slice(0, 10)),
+      monthStart ? getCachedSupabaseDashboardMonthTotals(monthStart) : [],
+    ]);
+    return mapSupabaseDashboardSummary(summary, monthStart ?? currentMonthStart, monthTotals);
   }
 
   if (activeDataSource === "firebase") {
@@ -4144,6 +4161,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     const projects = projectRows.map((row) => mapProject(row));
 
     return buildDashboardDataFromCollections({
+      currentMonthStart,
       monthStart,
       projects,
       expenses,
@@ -4153,6 +4171,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   }
 
   return buildDashboardDataFromCollections({
+    currentMonthStart,
     monthStart,
     projects: sampleProjects,
     expenses: sampleExpenses,

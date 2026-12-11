@@ -2,11 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { PROJECT_STATUS_STYLE } from "@/lib/constants";
-import { formatCompactCurrency, formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import type { DashboardData } from "@/lib/types";
 
 type DashboardProjectExpenseListProps = {
-  rows: DashboardData["projectExpenseTotals"];
+  monthLabel: string;
+  monthRows: DashboardData["monthProjectExpenseTotals"];
+  allTimeRows: DashboardData["projectExpenseTotals"];
 };
 
 const PAGE_SIZE = 8;
@@ -20,9 +22,14 @@ function resolveClientKey(value: string | null | undefined) {
   return resolveClientName(value).toLowerCase().replace(/\s+/g, " ");
 }
 
-export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseListProps) {
+export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows }: DashboardProjectExpenseListProps) {
+  const [allTime, setAllTime] = useState(false);
   const [selectedClient, setSelectedClient] = useState(ALL_CLIENTS_VALUE);
   const [activePage, setActivePage] = useState(0);
+  const rows = useMemo(
+    () => (allTime ? allTimeRows : monthRows).filter((item) => item.totalExpense > 0),
+    [allTime, allTimeRows, monthRows],
+  );
 
   const clientOptions = useMemo(() => {
     const options = new Map<string, string>();
@@ -43,7 +50,6 @@ export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseLis
   const visibleRows = useMemo(
     () =>
       rows
-        .filter((item) => item.totalExpense > 0)
         .filter(
           (item) =>
             effectiveSelectedClient === ALL_CLIENTS_VALUE ||
@@ -60,29 +66,28 @@ export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseLis
   const pageRows = visibleRows.slice(safeActivePage * PAGE_SIZE, (safeActivePage + 1) * PAGE_SIZE);
   const totalExpense = visibleRows.reduce((sum, item) => sum + item.totalExpense, 0);
   const topProject = visibleRows[0] ?? null;
-  const selectedClientLabel =
-    effectiveSelectedClient === ALL_CLIENTS_VALUE
-      ? "Semua klien"
-      : clientOptions.find((option) => option.key === effectiveSelectedClient)?.label ?? "Semua klien";
-
   return (
-    <section className="soft-card dashboard-project-panel p-4 sm:p-5 xl:p-6">
+    <section className="soft-card dashboard-project-panel p-4 sm:p-5 xl:p-6" aria-labelledby="dashboard-project-expense-title">
       <div className="section-header">
-        <div className="min-w-0">
-          <h2 className="section-title">Pengeluaran per proyek</h2>
-          <p className="section-description">
-            Urut berdasarkan nominal biaya. Pilih klien untuk mempersempit daftar.
-          </p>
-        </div>
+        <h2 id="dashboard-project-expense-title" className="section-title">Pengeluaran per proyek</h2>
         <span className="badge badge-primary">{visibleRows.length.toLocaleString("id-ID")} proyek</span>
       </div>
 
       <div className="dashboard-project-toolbar mt-4">
-        <p className="table-caption">
-          {effectiveSelectedClient === ALL_CLIENTS_VALUE
-            ? "Semua proyek dengan transaksi biaya"
-            : `Proyek untuk ${selectedClientLabel}`}
-        </p>
+        <div className="dashboard-project-filter">
+          <label htmlFor="dashboard-project-period">Periode</label>
+          <select
+            id="dashboard-project-period"
+            value={allTime ? "all" : "month"}
+            onChange={(event) => {
+              setAllTime(event.target.value === "all");
+              setActivePage(0);
+            }}
+          >
+            <option value="month">{monthLabel} (bulan ini)</option>
+            <option value="all">Semua waktu</option>
+          </select>
+        </div>
         <div className="dashboard-project-filter">
           <label htmlFor="dashboard-project-client-filter">Klien</label>
           <select
@@ -108,10 +113,10 @@ export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseLis
           <div className="dashboard-project-panel__meta dashboard-project-panel__meta--compact">
             <article className="dashboard-project-panel__meta-card">
               <span className="dashboard-project-panel__meta-label">
-                {effectiveSelectedClient === ALL_CLIENTS_VALUE ? "Akumulasi proyek" : "Akumulasi klien"}
+                {effectiveSelectedClient === ALL_CLIENTS_VALUE ? "Total pengeluaran proyek" : "Total pengeluaran klien"}
               </span>
               <strong className="dashboard-project-panel__meta-value">
-                {formatCompactCurrency(totalExpense)}
+                {formatCurrency(totalExpense)}
               </strong>
             </article>
             <article className="dashboard-project-panel__meta-card">
@@ -135,9 +140,7 @@ export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseLis
                   <div className="dashboard-project-row__content">
                     <div className="dashboard-project-row__heading">
                       <h3 title={item.projectName}>{item.projectName}</h3>
-                      <strong title={formatCurrency(item.totalExpense)}>
-                        {formatCompactCurrency(item.totalExpense)}
-                      </strong>
+                      <strong>{formatCurrency(item.totalExpense)}</strong>
                     </div>
                     <div className="dashboard-project-row__meta">
                       <span>{resolveClientName(item.clientName)}</span>
@@ -185,7 +188,9 @@ export function DashboardProjectExpenseList({ rows }: DashboardProjectExpenseLis
           ) : null}
         </>
       ) : (
-        <div className="empty-state mt-4">Belum ada data pengeluaran proyek.</div>
+        <div className="empty-state mt-4">
+          {allTime ? "Belum ada data pengeluaran proyek." : `Belum ada pengeluaran proyek pada ${monthLabel}.`}
+        </div>
       )}
     </section>
   );

@@ -162,6 +162,16 @@ export type ProjectExpenseSearchPage = {
   pageSize: number;
 };
 
+type DashboardProjectExpenseTotal = {
+  projectId: string;
+  projectName: string;
+  clientName: string;
+  projectStatus: ProjectStatus;
+  transactionCount: number;
+  totalExpense: number;
+  latestExpenseDate: string;
+};
+
 export type DashboardData = {
   totalProjects: number;
   activeProjects: number;
@@ -169,20 +179,14 @@ export type DashboardData = {
   delayedProjects: number;
   activeWorkers: number;
   totalExpense: number;
+  monthStart: string;
   monthExpense: number;
   totalKasbon: number;
   categoryTotals: CategoryTotal[];
   categoryTotalsByClient: ClientCategoryTotal[];
   recentExpenses: ExpenseEntry[];
-  projectExpenseTotals: Array<{
-    projectId: string;
-    projectName: string;
-    clientName: string;
-    projectStatus: ProjectStatus;
-    transactionCount: number;
-    totalExpense: number;
-    latestExpenseDate: string;
-  }>;
+  projectExpenseTotals: DashboardProjectExpenseTotal[];
+  monthProjectExpenseTotals: DashboardProjectExpenseTotal[];
   projectCountByClient: Array<{
     clientName: string;
     count: number;

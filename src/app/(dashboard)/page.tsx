@@ -9,6 +9,12 @@ import { getDashboardData } from "@/lib/data";
 import { formatCompactCurrency } from "@/lib/format";
 import { activeDataSource, getStorageLabel } from "@/lib/storage";
 
+const dashboardMonthFormatter = new Intl.DateTimeFormat("id-ID", {
+  month: "long",
+  year: "numeric",
+  timeZone: "Asia/Jakarta",
+});
+
 export default async function DashboardPage() {
   const user = await requireAuthUser();
 
@@ -76,7 +82,6 @@ async function DashboardOverview() {
       : 0,
   }));
 
-  const projectExpenseRows = dashboard.projectExpenseTotals.filter((item) => item.totalExpense > 0);
   const summaryCards = [
     {
       key: "month-expense",
@@ -146,7 +151,11 @@ async function DashboardOverview() {
           </div>
         </section>
 
-        <DashboardProjectExpenseList rows={projectExpenseRows} />
+        <DashboardProjectExpenseList
+          monthLabel={dashboardMonthFormatter.format(new Date(dashboard.monthStart))}
+          monthRows={dashboard.monthProjectExpenseTotals}
+          allTimeRows={dashboard.projectExpenseTotals}
+        />
       </section>
 
       <DashboardChartsLazy

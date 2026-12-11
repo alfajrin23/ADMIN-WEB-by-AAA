@@ -65,12 +65,20 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
   const safeActivePage = Math.min(activePage, pageCount - 1);
   const pageRows = visibleRows.slice(safeActivePage * PAGE_SIZE, (safeActivePage + 1) * PAGE_SIZE);
   const totalExpense = visibleRows.reduce((sum, item) => sum + item.totalExpense, 0);
-  const topProject = visibleRows[0] ?? null;
+
   return (
     <section className="soft-card dashboard-project-panel p-4 sm:p-5 xl:p-6" aria-labelledby="dashboard-project-expense-title">
-      <div className="section-header">
-        <h2 id="dashboard-project-expense-title" className="section-title">Pengeluaran per proyek</h2>
-        <span className="badge badge-primary">{visibleRows.length.toLocaleString("id-ID")} proyek</span>
+      <div className="dashboard-project-panel__header">
+        <div>
+          <h2 id="dashboard-project-expense-title" className="section-title">
+            {allTime ? "Pengeluaran per proyek" : "Pengeluaran bulanan per proyek"}
+          </h2>
+          <p className="section-description">{allTime ? "Semua waktu" : monthLabel}</p>
+        </div>
+        <div className="dashboard-project-panel__total">
+          <span>Total pengeluaran</span>
+          <strong aria-live="polite">{formatCurrency(totalExpense)}</strong>
+        </div>
       </div>
 
       <div className="dashboard-project-toolbar mt-4">
@@ -84,7 +92,7 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
               setActivePage(0);
             }}
           >
-            <option value="month">{monthLabel} (bulan ini)</option>
+            <option value="month">Bulan ini</option>
             <option value="all">Semua waktu</option>
           </select>
         </div>
@@ -110,54 +118,24 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
 
       {visibleRows.length > 0 ? (
         <>
-          <div className="dashboard-project-panel__meta dashboard-project-panel__meta--compact">
-            <article className="dashboard-project-panel__meta-card">
-              <span className="dashboard-project-panel__meta-label">
-                {effectiveSelectedClient === ALL_CLIENTS_VALUE ? "Total pengeluaran proyek" : "Total pengeluaran klien"}
-              </span>
-              <strong className="dashboard-project-panel__meta-value">
-                {formatCurrency(totalExpense)}
-              </strong>
-            </article>
-            <article className="dashboard-project-panel__meta-card">
-              <span className="dashboard-project-panel__meta-label">Proyek dengan biaya tertinggi</span>
-              <strong className="dashboard-project-panel__meta-value" title={topProject?.projectName ?? ""}>
-                {topProject?.projectName ?? "Belum ada data"}
-              </strong>
-            </article>
-          </div>
-
-          <div className="dashboard-project-list" aria-live="polite">
-            {pageRows.map((item, index) => {
-              const ratio = topProject?.totalExpense
-                ? Math.max(8, Math.round((item.totalExpense / topProject.totalExpense) * 100))
-                : 0;
-              const rank = safeActivePage * PAGE_SIZE + index + 1;
-
-              return (
-                <article className="dashboard-project-row" key={item.projectId || item.projectName}>
-                  <span className="dashboard-project-row__rank">{String(rank).padStart(2, "0")}</span>
-                  <div className="dashboard-project-row__content">
-                    <div className="dashboard-project-row__heading">
-                      <h3 title={item.projectName}>{item.projectName}</h3>
-                      <strong>{formatCurrency(item.totalExpense)}</strong>
-                    </div>
-                    <div className="dashboard-project-row__meta">
-                      <span>{resolveClientName(item.clientName)}</span>
-                      <span className={`dashboard-project-status ${PROJECT_STATUS_STYLE[item.projectStatus]}`}>
-                        {item.projectStatus.charAt(0).toUpperCase() + item.projectStatus.slice(1)}
-                      </span>
-                      <span>{item.transactionCount.toLocaleString("id-ID")} transaksi</span>
-                      <span>{item.latestExpenseDate ? formatDate(item.latestExpenseDate) : "-"}</span>
-                    </div>
-                    <div className="dashboard-project-row__progress" aria-hidden="true">
-                      <span style={{ width: `${ratio}%` }} />
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <ul className="dashboard-project-list" role="list" aria-live="polite">
+            {pageRows.map((item) => (
+              <li className="dashboard-project-row" key={item.projectId || item.projectName}>
+                <div className="dashboard-project-row__heading">
+                  <h3>{item.projectName}</h3>
+                  <strong>{formatCurrency(item.totalExpense)}</strong>
+                </div>
+                <div className="dashboard-project-row__meta">
+                  <span>{resolveClientName(item.clientName)}</span>
+                  <span className={`dashboard-project-status ${PROJECT_STATUS_STYLE[item.projectStatus]}`}>
+                    {item.projectStatus.charAt(0).toUpperCase() + item.projectStatus.slice(1)}
+                  </span>
+                  <span>{item.transactionCount.toLocaleString("id-ID")} transaksi</span>
+                  {item.latestExpenseDate ? <span>{formatDate(item.latestExpenseDate)}</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
 
           {pageCount > 1 ? (
             <nav className="dashboard-project-pagination" aria-label="Halaman daftar proyek">
@@ -188,7 +166,7 @@ export function DashboardProjectExpenseList({ monthLabel, monthRows, allTimeRows
           ) : null}
         </>
       ) : (
-        <div className="empty-state mt-4">
+        <div className="empty-state mt-4" role="status">
           {allTime ? "Belum ada data pengeluaran proyek." : `Belum ada pengeluaran proyek pada ${monthLabel}.`}
         </div>
       )}

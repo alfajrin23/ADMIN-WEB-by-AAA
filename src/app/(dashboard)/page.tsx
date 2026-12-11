@@ -123,6 +123,12 @@ async function DashboardOverview() {
 
   return (
     <div className="space-y-5">
+      <DashboardProjectExpenseList
+        monthLabel={dashboardMonthFormatter.format(new Date(dashboard.monthStart))}
+        monthRows={dashboard.monthProjectExpenseTotals}
+        allTimeRows={dashboard.projectExpenseTotals}
+      />
+
       <section className="dashboard-kpi-grid" aria-label="Ringkasan utama">
         {summaryCards.map((card) => (
           <article key={card.key} className={`dashboard-kpi-card dashboard-kpi-card--${card.accent}`}>
@@ -137,25 +143,17 @@ async function DashboardOverview() {
         ))}
       </section>
 
-      <section className="dashboard-focus-grid">
-        <section className="soft-card dashboard-client-panel p-4 sm:p-5 xl:p-6">
-          <div className="section-header">
-            <div>
-              <h2 className="section-title">Biaya per klien</h2>
-              <p className="section-description">Enam klien dengan total pengeluaran tertinggi.</p>
-            </div>
-            <span className="badge badge-primary">{clientRows.length} klien</span>
+      <section className="soft-card dashboard-client-panel p-4 sm:p-5 xl:p-6">
+        <div className="section-header">
+          <div>
+            <h2 className="section-title">Biaya per klien</h2>
+            <p className="section-description">Enam klien dengan total pengeluaran tertinggi.</p>
           </div>
-          <div className="dashboard-client-panel__body mt-4">
-            <DashboardClientBoard clients={clientRows} />
-          </div>
-        </section>
-
-        <DashboardProjectExpenseList
-          monthLabel={dashboardMonthFormatter.format(new Date(dashboard.monthStart))}
-          monthRows={dashboard.monthProjectExpenseTotals}
-          allTimeRows={dashboard.projectExpenseTotals}
-        />
+          <span className="badge badge-primary">{clientRows.length} klien</span>
+        </div>
+        <div className="dashboard-client-panel__body mt-4">
+          <DashboardClientBoard clients={clientRows} />
+        </div>
       </section>
 
       <DashboardChartsLazy
@@ -170,15 +168,13 @@ async function DashboardOverview() {
 function DashboardOverviewLoading() {
   return (
     <div className="space-y-5" aria-label="Memuat ringkasan dashboard" aria-busy="true">
+      <div className="dashboard-skeleton dashboard-skeleton--panel" />
       <section className="dashboard-kpi-grid">
         {Array.from({ length: 4 }, (_, index) => (
           <div className="dashboard-skeleton dashboard-skeleton--kpi" key={index} />
         ))}
       </section>
-      <section className="dashboard-focus-grid">
-        <div className="dashboard-skeleton dashboard-skeleton--panel" />
-        <div className="dashboard-skeleton dashboard-skeleton--panel" />
-      </section>
+      <div className="dashboard-skeleton dashboard-skeleton--panel" />
       <div className="dashboard-chart-grid">
         <div className="dashboard-skeleton dashboard-skeleton--chart" />
         <div className="dashboard-skeleton dashboard-skeleton--chart" />
